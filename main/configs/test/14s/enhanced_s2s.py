@@ -14,10 +14,10 @@ from utils.logger import create_logger
 # 基础工作目录 (所有输出将保存在这里)
 # TODO: (请确认) 这是你希望的输出路径
 project = '14s'
-version = 'config as in rmse 0.38 from nowcasting wiw'# with adamw with trendawareloss'
+version = 'enhanced_s2s_rmse0.38tf without initial weights custom_loss(1 0.8 1 6.5 0) change current_input fix valid bug'
 config = os.path.basename(__file__)[:-3]
 
-work_dir = os.path.join('/home/bingxing2/home/scx9kwi/posty/model_output/', project, config+'_'+version)
+work_dir = os.path.join('/home/bingxing2/home/scx9kwi/posty/model_output/', project, version)
 # (确保 work_dir 存在)
 if not os.path.exists(work_dir):
     os.makedirs(work_dir, exist_ok=True)
@@ -32,7 +32,7 @@ local_rank = 0
 # (已修改) 现在使用 data_config 指定文件夹
 data_config = {
     # (已修改) 使用你提供的 base_dir
-    'base_dir': '/home/bingxing2/home/scx9kwi/posty/data/14s/16-sampled',
+    'base_dir': '/home/bingxing2/home/scx9kwi/posty/data/14s/16-sampled-1s',
     
     # TODO: (重要!) 训练和验证文件夹列表 (请使用你图片中的文件夹名),
     'train_folders': [
@@ -88,7 +88,7 @@ class ModelCFG:
         self.n_hiddensize = 128     # 隐藏层维度
         self.num_encoder_layers = 3 # 编码器LSTM层数
         self.num_decoder_layers = 2 # 解码器LSTM层数
-        self.num_attention_heads = 4 # 多头注意力头数 (必须能整除 n_hiddensize)
+        self.num_attention_heads = 4
         
         # 3. Dropout 和正则化
         self.attention_dropout = 0.1
@@ -112,7 +112,7 @@ class ModelCFG:
 model_cfg = ModelCFG()
 
 # --- 日志记录器 Logger ---
-eval_model = '/home/bingxing2/home/scx9kwi/posty/model_output/14s/' + 'enhanced_s2s_' + version +  '/best_model/best_model_epoch_6.pth'
+eval_model = '/home/bingxing2/home/scx9kwi/posty/model_output/14s/' + version +  '/best_model/best_model.pth'
 
 if eval_model is not None:
     # (这似乎是一个错字, 'result_path' 未定义, 改为 'work_dir')
@@ -122,7 +122,16 @@ else:
 
 
 
+normalize_config = {
+    'method':'standard',
+    'feature_range_min': -1,
+    'feature_range_max': 1,
+    'normalizer_save_dir' : os.path.join(work_dir, 'normalizer')
+
+}
+
+
 normalizer = {
-    'x': "/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/normalizer/normalizer_x_standard.pkl",
-    'y': "/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/normalizer/normalizer_y_standard.pkl"
+    'x': normalize_config['normalizer_save_dir'] + '/normalizer_x_standard.pkl',
+    'y': normalize_config['normalizer_save_dir'] + '/normalizer_y_standard.pkl'
 }

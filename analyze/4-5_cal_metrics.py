@@ -26,7 +26,7 @@ metrics = ['rmse', 'mae', 'mse', 'r2']
 bin_list_str = ['0', '1', '3', '5', '10', '15', '20', '30']
 
 # 构建文件路径
-base_dir = '/home/rika/project/2025/wind-nowcasting25/leye16/model_output'
+base_dir = '/home/bingxing2/home/scx9kwi/posty/model_output/14s'
 csv_file_path = os.path.join(base_dir, model_version, 'analyze', 'reorganized_predictions.csv')
 output_dir = os.path.join(base_dir, model_version, 'metrics')
 

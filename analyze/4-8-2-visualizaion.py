@@ -4,11 +4,17 @@ import os
 import re  # 导入正则表达式
 import numpy as np  # 导入Numpy
 from datetime import datetime
+import sys
+import argparse
+import importlib
 
+
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.append(project_root)
 # --- 配置 ---
 # 使用你新的 197 列 CSV 文件
-CSV_FILE_PATH = '/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/analyze/change-ratio&amplitude.csv'  # <--- 替换为你新 CSV 文件的路径
-OUTPUT_HTML_PATH = '/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/analyze/part_interactive_report_v2_filtered.html'  # 输出新的 HTML 文件
+#CSV_FILE_PATH = '/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/analyze/change-ratio&amplitude.csv'  # <--- 替换为你新 CSV 文件的路径
+#OUTPUT_HTML_PATH = '/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/analyze/part_interactive_report_v2_filtered.html'  # 输出新的 HTML 文件
 
 # --- (新增) 时间过滤配置 ---
 # 设置您想导出的时间范围。
@@ -23,6 +29,32 @@ OUTPUT_HTML_PATH = '/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced
 START_TIME = '2024-05-12 00:00:00'
 END_TIME = '2024-05-12 06:00:00'
 # ---------------------------
+def __init__():
+
+    parser = argparse.ArgumentParser(description='calculate the wind speed change ratio and amplitude')
+
+    parser.add_argument('--configs', type=str, default='transformer_encoder', help='configs of model')
+    parser.add_argument('--local rank', type=int, default=0, help='local rank for distributed training') # (暂不启用)
+    parser.add_argument('--project', type=str, default='14s', help='project name, 14s, 60min or ....')
+    args = parser.parse_args()
+    
+    # 动态加载 config
+    module_name = 'main.configs.test.' + args.project + '.' + args.configs
+    try:
+        xconfig = importlib.import_module(module_name)
+    #home_dir = os.path.expanduser("~")
+    #work_dir = os.path.join(home_dir,'model_output', '14s', args.model_version, 'analyze')
+    except ImportError:
+        print(f"错误: 无法加载配置文件: {module_name}")
+        print(f"请确保 config文件{module_name}存在")
+        sys.exit(1)
+    args.CSV_FILE_PATH = os.path.join(xconfig.work_dir, 'analyze', 'change-ratio&amplitude.csv')
+    args.OUTPUT_HTML_PATH = os.path.join(xconfig.work_dir, 'analyze', 'change-ratio&amplitude.html' )
+    #os.makedirs(args.output_dir, exist_ok=True)
+        
+
+    return args
+
 
 def create_interactive_html_report(csv_path, output_html_path, start_time=None, end_time=None):
     """
@@ -532,4 +564,5 @@ def create_interactive_html_report(csv_path, output_html_path, start_time=None, 
 
 if __name__ == "__main__":
     # (修改) 将配置变量传递给函数
-    create_interactive_html_report(CSV_FILE_PATH, OUTPUT_HTML_PATH, START_TIME, END_TIME)
+    args = __init__()
+    create_interactive_html_report(args.CSV_FILE_PATH, args.OUTPUT_HTML_PATH, START_TIME, END_TIME)

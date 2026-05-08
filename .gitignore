@@ -1,8 +1,32 @@
-# 忽略所有 .html 文件
+__pycache__/
+*.pyc
+*.log
+*.tmp
 
+# Python 虚拟环境
+.venv/
+venv/
+env/
 
-# 忽略所有 .zip 文件
+# 大数据文件
+*.nc
+*.grib
+*.grb
+*.idx
+*.zarr/
 *.zip
+*.tar
+*.tar.gz
 
-# 也可以指定全名
-# interactive_report_v2.html
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# 密钥配置
+.ecmwfapirc
+.env
+config_private.yaml

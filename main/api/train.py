@@ -3,9 +3,9 @@ from tqdm import tqdm
 from utils.commn import get_local_rank
 import numpy as np
 device = torch.device(f'cuda:{get_local_rank()}' if torch.cuda.is_available() else 'cpu')
+import wandb
 
-
-def train_onepart(cfg, model, train_loader, optimizer, scheduler, epoch, time_counter, criterion):
+def train_onepart(cfg, model, train_loader, optimizer, scheduler, epoch, time_counter, criterion, is_master):
     model.train()
     loss_all = []
 
@@ -15,23 +15,49 @@ def train_onepart(cfg, model, train_loader, optimizer, scheduler, epoch, time_co
 
         x = x.to(device)
         y = y.to(device)
-
-
+        #zinzeng
+        x = torch.clamp(x, min=-10.0, max=10.0)
+        y = torch.clamp(y, min=-10.0, max=10.0)
+        x[:, :, 5] = 0.0
         if y.dim() == 2:
             y = y.unsqueeze(-1)
         optimizer.zero_grad() 
 
-        loss = criterion(model(x, y), y)
+        output = model(x)
+        # --- 【新增】死因检测仪 ---
+
+        if torch.isnan(output).any() or torch.isinf(output).any():
+            print("\n" + "="*30)
+            print("!!! 抓到了！模型输出变成了 NaN !!!")
+            print(f"当前 Epoch: {epoch}")
+            print(f"输入数据 x max: {x.max().item()}, min: {x.min().item()}")
+            print(f"输入数据 x 是否含有 NaN: {torch.isnan(x).any()}")
+            
+            # 如果输入 x 正常，但输出 output 坏了，那就是模型内部炸了（通常需要 LayerNorm）
+            # 如果输入 x 本身就是 NaN，那就是数据加载器的问题
+            print("="*30 + "\n")
+            exit()
+        # -------------------------
+        loss = criterion(output, y)
 
         loss.backward()
 
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=0.5)
 
         optimizer.step()
 
         loss_all.append(loss.item())
 
         pbar.set_postfix({'loss': f'{loss.item():.4f}'})
+
+        if is_master and batch_num % 10 == 0:
+            if wandb.run is not None:
+                current_lr = optimizer.param_groups[0]['lr']
+                wandb.log({
+                    "batch_loss": loss.item(),
+                    "learning_rate": current_lr,
+                    "epoch": epoch  # We can log epoch here too
+                })
         '''
         if batch_num % cfg.display_interval == 0:
             cfg.logger.info(
@@ -59,7 +85,12 @@ def valid(cfg, model, valid_loader, epoch, criterion):
 
             if y.dim() == 2:
                 y = y.unsqueeze(-1)
-            outputs = model(x, y)
+
+            if hasattr(model, 'module'):
+                outputs = model.module.predict_autoregressive(x)
+            else:
+                outputs = model.predict_autoregressive(x)
+            
             loss = criterion(outputs, y)
             loss_all.append(loss.item())
 

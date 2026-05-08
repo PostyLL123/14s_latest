@@ -231,8 +231,10 @@ class Model(nn.Module):
             cfg.n_labels, cfg.n_hiddensize, cfg.num_attention_heads, cfg.num_decoder_layers,
             cfg.attention_dropout, cfg.lstm_dropout, cfg.use_layer_norm, cfg.use_residual
         )
-        print(f'Enhanced S2S model initialized.')
+        
         self.cal_trend = self.cal_trend
+        #self._init_weights()#11 25 weights initial
+        print(f'Enhanced S2S model initialized without initial weights.')
     
     def cal_trend(self, x):
         device = x.device
@@ -355,7 +357,7 @@ class Model(nn.Module):
         decoder_states = [(h.squeeze(0), c.squeeze(0))] * self.num_decoder_layers
 
         outputs = []
-        current_input = decoder_input[:, 0, :]
+        current_input = encoder_input[:, -1, :self.n_labels]
 
         for t in range(self.output_len):
 
@@ -386,13 +388,18 @@ class Model(nn.Module):
             
             combined = torch.cat((query, context_vector), dim=1)
             output = self.decoder_cell['output_layer'](combined)
+            ##############################################################
+            if i == 0:
+                output = (output + current_input)/2
+                      # Residual connection for the first layer output  
+            ##############################################################
             outputs.append(output.unsqueeze(1))
 
             use_teacher_forcing = random.random() < teacher_forcing_ratio
 
             if use_teacher_forcing:
                 if t + 1 < self.output_len:
-                    current_input = decoder_input[:, t + 1, :]
+                    current_input = decoder_input[:, t, :]#NOTE should be t
 
             else:
                 current_input = output.detach()
@@ -400,7 +407,7 @@ class Model(nn.Module):
         return torch.cat(outputs, dim=1)
     
     @torch.no_grad()
-    def predict_autoregressive(self, x, initial_input_method='trend'):
+    def predict_autoregressive(self, x, initial_input_method='last_encoder'):
         self.eval() # Set model to evaluation mode
 
         encoder_output, (h, c) = self.encoder(x)
@@ -418,6 +425,7 @@ class Model(nn.Module):
         elif initial_input_method == 'trend':
             trend_input = self.cal_trend(x) # [B, L_out, n_labels]
             current_step_input = trend_input[:, 0, :] # [B, n_labels]
+
 
         else: # Add more initializers like 'mean' or 'trend' here if needed
             raise NotImplementedError(f"Initial input method '{initial_input_method}' not supported")
@@ -454,6 +462,30 @@ class Model(nn.Module):
             current_step_input = output # 纯自回归
 
         return torch.cat(predictions, dim=1)
+    def _init_weights(self):
+        """
+        强制对齐 TensorFlow/Keras 的初始化方式 (关键步骤)
+        """
+        print(">>> [Init] 正在应用 TensorFlow 风格的权重初始化 (Forget Bias=1.0)...")
+        for name, param in self.named_parameters():
+            if 'lstm' in name: # 覆盖 Encoder LSTM 和 Decoder LSTMCell
+                if 'weight_ih' in name:
+                    nn.init.xavier_uniform_(param.data)
+                elif 'weight_hh' in name:
+                    nn.init.orthogonal_(param.data) # TF Recurrent 默认是正交初始化
+                elif 'bias' in name:
+                    # 1. 先把所有 bias 设为 0
+                    param.data.fill_(0.0)
+                    # 2. 【核心】将遗忘门 (Forget Gate) 的 bias 设为 1.0
+                    # PyTorch 内部 bias 顺序: input, forget, cell, output
+                    n = param.size(0)
+                    start, end = n // 4, n // 2
+                    param.data[start:end].fill_(1.0)
+            elif 'output_layer' in name: # 全连接层
+                if 'weight' in name:
+                    nn.init.xavier_uniform_(param.data)
+                elif 'bias' in name:
+                    param.data.fill_(0.0)
 
 
 

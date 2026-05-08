@@ -1,89 +1,116 @@
-
-    
 import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
 import os
 import matplotlib.dates as mdates
 
+# ================= 配置区域 =================
+# 在这里修改绘图的时间间隔
+# 格式示例: '10min', '30min', '1h', '2h'
+PLOT_INTERVAL = '1min'  
+# ===========================================
+
 # --- 1. 数据加载与预处理 ---
 try:
     # 加载数据集
-    model_version = 'enhanced_s2s'
+    model_version = 'mamba_dec change data'
     df = pd.read_csv(f'/home/bingxing2/home/scx9kwi/posty/model_output/14s/{model_version}/analyze/reorganized_predictions.csv')
-     
     
     # 将时间列转换为datetime对象并设为索引
     df['time'] = pd.to_datetime(df.iloc[:, 0])
     df = df.set_index('time')
     df = df.drop(df.columns[0], axis=1)
 
-    # --- 2. 按10分钟间隔分组并“拉平”数据绘图 ---
+    # --- 2. 动态分组并绘图 ---
     
-    # 为新的曲线图创建一个专用目录
-    output_dir = f'/home/bingxing2/home/scx9kwi/posty/model_output/14s/{model_version}/analyze/visualization/wind_speed_plots_10min_flattened'
+    # 动态生成目录名，避免不同间隔的文件混在一起
+    # 例如: .../visualization/wind_speed_plots_30min_segmented
+    output_dir = f'/home/bingxing2/home/scx9kwi/posty/model_output/14s/{model_version}/analyze/visualization/wind_speed_plots_{PLOT_INTERVAL}_segmented'
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
 
-    # 按10分钟频率分组
-    grouper = pd.Grouper(freq='10T')
+    # 使用参数进行分组
+    grouper = pd.Grouper(freq=PLOT_INTERVAL)
     
     generated_files = []
 
-    # 遍历每个10分钟的时间组
+    print(f"开始处理，绘图间隔设置为: {PLOT_INTERVAL} ...")
+
+    # 遍历每个时间组
     for group_name, group_df in df.groupby(grouper):
         
         if group_df.empty:
             continue
+            
+        # 确保组内数据是按时间顺序排列的
+        group_df = group_df.sort_index()
 
-        # 初始化列表，用于存放“拉平”后的数据点和时间戳
+        # 初始化列表
         all_true_timestamps, all_true_values = [], []
         all_pred_timestamps, all_pred_values = [], []
 
-        # 遍历组内的每一行（每行代表一个5秒的预测起点）
+        # 遍历组内的每一行
         for index, row in group_df.iterrows():
-            # 提取未来1到5秒的真实值，并计算其对应的时间戳
-            true_timestamps_for_row = [index + pd.Timedelta(seconds=i) for i in range(1, 6)]
-            true_values_for_row = row['true_t1':'true_t5'].values
+            # 1. 提取真实值 (t1-t5)
+            true_ts = [index + pd.Timedelta(seconds=i) for i in range(1, 6)]
+            true_vals = row['true_t1':'true_t5'].values
             
-            # 提取未来1到5秒的预测值，并计算其对应的时间戳
-            pred_timestamps_for_row = [index + pd.Timedelta(seconds=i) for i in range(1, 6)]
-            pred_values_for_row = row['pred_t1':'pred_t5'].values
+            # 2. 提取预测值 (t1-t5)
+            pred_ts = [index + pd.Timedelta(seconds=i) for i in range(1, 6)]
+            pred_vals = row['pred_t1':'pred_t5'].values
 
-            # 将这5个数据点追加到总列表中
-            all_true_timestamps.extend(true_timestamps_for_row)
-            all_true_values.extend(true_values_for_row)
-            all_pred_timestamps.extend(pred_timestamps_for_row)
-            all_pred_values.extend(pred_values_for_row)
+            # 3. 追加数据
+            all_true_timestamps.extend(true_ts)
+            all_true_values.extend(true_vals)
+            all_pred_timestamps.extend(pred_ts)
+            all_pred_values.extend(pred_vals)
+            
+            # 4. 插入断点 (NaN) 以消除毛刺
+            break_time = true_ts[-1] 
+            
+            # 预测值断开
+            all_pred_timestamps.append(break_time)
+            all_pred_values.append(np.nan)
+            
+            # 真实值断开 (如果希望真实值连续，注释掉下面两行)
+            #all_true_timestamps.append(break_time)
+            #all_true_values.append(np.nan)
 
-        # 如果没有收集到任何数据点，则跳过
         if not all_true_timestamps:
             continue
 
-        # 将列表转换为Pandas Series，并按时间排序，以便绘制连续曲线
-        true_series = pd.Series(all_true_values, index=all_true_timestamps).sort_index()
-        pred_series = pd.Series(all_pred_values, index=all_pred_timestamps).sort_index()
-
         # --- 开始绘图 ---
         plt.style.use('seaborn-v0_8-whitegrid')
-        fig, ax = plt.subplots(figsize=(15, 8))
+        
+        # 根据时间跨度动态调整画布宽度
+        # 如果间隔很大（比如1小时），可能需要更宽的画布
+        fig_width = 15
+        if pd.to_timedelta(PLOT_INTERVAL) > pd.Timedelta('30min'):
+            fig_width = 20 
+        
+        fig, ax = plt.subplots(figsize=(fig_width, 8))
 
-        # 绘制“拉平”后的真实风速曲线
-        ax.plot(true_series.index, true_series.values, label='True Wind Speed', color='black', linewidth=2)
-        # 绘制“拉平”后的预测风速曲线
-        ax.plot(pred_series.index, pred_series.values, label='Predicted Wind Speed', color='royalblue', linewidth=1.8, alpha=0.9)
+        # 绘制
+        ax.plot(all_true_timestamps, all_true_values, label='True Wind Speed', color='black', linewidth=2)
+        ax.plot(all_pred_timestamps, all_pred_values, label='Predicted Wind Speed', color='royalblue', linewidth=1.8, alpha=0.9)
         
         # --- 美化图表 ---
         ax.set_xlabel('Time', fontsize=12)
         ax.set_ylabel('Wind Speed (m/s)', fontsize=12)
         
+        # 计算结束时间
         start_time = group_name
-        end_time = start_time + pd.Timedelta(minutes=10)
+        end_time = start_time + pd.to_timedelta(PLOT_INTERVAL)
+        
+        # 格式化文件名和标题的时间字符串
         start_time_str_file = start_time.strftime('%Y-%m-%d_%H-%M')
+        # 如果跨天了，结束时间文件名可能需要带日期，这里简单起见只显示时分
         end_time_str_file = end_time.strftime('%H-%M')
-        title = f'Continuous Wind Speed Prediction ({start_time.strftime("%Y-%m-%d %H:%M")} to {end_time.strftime("%H:%M")})'
+        
+        title = f'Segmented Wind Speed Prediction ({start_time.strftime("%Y-%m-%d %H:%M")} to {end_time.strftime("%H:%M")})'
         ax.set_title(title, fontsize=16)
         
+        # 设置X轴范围
         ax.set_xlim(start_time, end_time)
         ax.xaxis.set_major_formatter(mdates.DateFormatter('%H:%M:%S'))
         plt.xticks(rotation=45)
@@ -96,9 +123,13 @@ try:
         plt.close(fig)
         generated_files.append(filename)
 
-    print(f"成功生成 {len(generated_files)} 张图表，已保存至 '{output_dir}' 文件夹。")
+    print(f"成功生成 {len(generated_files)} 张图表 (间隔: {PLOT_INTERVAL})，已保存至:\n'{output_dir}'")
 
 except FileNotFoundError:
     print("错误：无法找到 'reorganized_predictions.csv' 文件。")
+except ValueError as ve:
+    print(f"参数配置错误: {ve}")
 except Exception as e:
-    print(f"处理过程中发生错误: {e}")  
+    import traceback
+    traceback.print_exc()
+    print(f"处理过程中发生错误: {e}")

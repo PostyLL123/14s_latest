@@ -21,17 +21,26 @@ plt.rcParams['font.sans-serif'] = ['SimHei']
 plt.rcParams['axes.unicode_minus'] = False
 
 def __init__():
+
     parser = argparse.ArgumentParser(description='calculate the wind speed change ratio and amplitude')
 
-    parser.add_argument('--model_version', type=str, default='enhanced_s2s', help='configs of model')
+    parser.add_argument('--configs', type=str, default='transformer_encoder', help='configs of model')
+    parser.add_argument('--local rank', type=int, default=0, help='local rank for distributed training') # (暂不启用)
     parser.add_argument('--project', type=str, default='14s', help='project name, 14s, 60min or ....')
     args = parser.parse_args()
-
-    home_dir = os.path.expanduser("~")
-    work_dir = os.path.join(home_dir,'model_output', '14s', args.model_version, 'analyze')
-
-    args.input_file = os.path.join(work_dir, 'reorganized_predictions.csv')
-    args.output_file = os.path.join(work_dir, 'change-ratio&amplitude.csv' )
+    
+    # 动态加载 config
+    module_name = 'main.configs.test.' + args.project + '.' + args.configs
+    try:
+        xconfig = importlib.import_module(module_name)
+    #home_dir = os.path.expanduser("~")
+    #work_dir = os.path.join(home_dir,'model_output', '14s', args.model_version, 'analyze')
+    except ImportError:
+        print(f"错误: 无法加载配置文件: {module_name}")
+        print(f"请确保 config文件{module_name}存在")
+        sys.exit(1)
+    args.input_file = os.path.join(xconfig.work_dir, 'analyze', 'reorganized_predictions.csv')
+    args.output_file = os.path.join(xconfig.work_dir, 'analyze', 'change-ratio&amplitude.csv' )
     #os.makedirs(args.output_dir, exist_ok=True)
         
 

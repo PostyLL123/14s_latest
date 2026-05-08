@@ -32,7 +32,7 @@ print(f"检测到 GPU: {use_gpu}")
 # ---------------------------------------------------------------------------------------------------------------------------------
 def __init__():
     parser = argparse.ArgumentParser(description='S2S Model Prediction')
-    parser.add_argument('--configs', type=str, default='enhanced_s2s', help='configs of model')
+    parser.add_argument('--configs', type=str, default='mamba_decoder', help='configs of model')
     parser.add_argument('--local_rank', type=int, default=-1, help='local rank for distributed training (DDP)')
     parser.add_argument('--project', type=str, default='14s', help='project name, e.g., 14s, 60min')
     args = parser.parse_args()
@@ -146,6 +146,7 @@ def test_epoch(model, dataloader, device):
             
             x_batch = x_batch.to(device).float()
             y_batch = y_batch.to(device).float()
+            #x_batch[:, :, 5] = 0
             
             if y_batch.dim() == 2:
                 y_batch = y_batch.unsqueeze(-1) 
@@ -354,7 +355,8 @@ def main():
 
     # 6. 构建模型
     model = build_model(cfg.model_cfg)
-    
+    total_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    logger.info(f"模型总参数量: {total_params:,}")
     # 7. 加载模型权重
     checkpoint_path = cfg.eval_model
     model, _, _, _ = load_checkpoint(checkpoint_path, model)
@@ -377,8 +379,11 @@ def main():
         logger.info("反归一化完成。")
         
         # 10. (!! 新增 !!) 保存所有结果
-        # (自动创建 'predict' 目录)
-        output_dir = Path(checkpoint_path).parent.parent / 'predict'
+        # 💡 动态获取测试文件夹名，建立专属子目录防覆盖
+        test_folders = cfg.data_config.get('test_folders', ['unknown_dataset'])
+        folder_name = "_".join(test_folders) 
+        
+        output_dir = Path(checkpoint_path).parent.parent / 'predict' / folder_name
         os.makedirs(output_dir, exist_ok=True)
         
         save_results(

@@ -13,9 +13,9 @@ from utils.logger import create_logger
 
 # 基础工作目录 (所有输出将保存在这里)
 # TODO: (请确认) 这是你希望的输出路径
-
+use_wandb = True
 project = '14s'
-version = 'config as in rmse 0.38 from nowcasting wiw with adamw with trendawareloss'
+version = 'rmse0.38tf without initial weights custom_loss(1 0.8 1 6.5 3) change current_input fix valid bug'
 config = os.path.basename(__file__)[:-3]
 
 work_dir = os.path.join('/home/bingxing2/home/scx9kwi/posty/model_output/', project, config+'_'+version)
@@ -34,7 +34,7 @@ local_rank = 0
 # (已修改) 现在使用 data_config 指定文件夹
 data_config = {
     # (已修改) 使用你提供的 base_dir
-    'base_dir': '/home/bingxing2/home/scx9kwi/posty/data/14s/16-sampled',
+    'base_dir': '/home/bingxing2/home/scx9kwi/posty/data/14s/16-sampled-1s',
     
     # TODO: (重要!) 训练和验证文件夹列表 (请使用你图片中的文件夹名),
     'train_folders': [
@@ -55,11 +55,11 @@ data_config = {
 
 class loss:
     name = 'custom_loss'
-    r_rmse = 0.8
-    r_mae = 0.5
-    r_mask1 = 0.8
-    r_mask2 = 0.2
-    r_smooth = 0
+    r_rmse = 1
+    r_mae = 0.8
+    r_mask1 = 1
+    r_mask2 = 6
+    r_smooth = 3
     range_min = 7.5
     range_max = 10.5
 
@@ -70,7 +70,7 @@ loss_config = loss()
 # --- 训练设置 ---
 # --- 训练设置 ---
 start_epoch = 0
-num_epochs = 30
+num_epochs = 80
 batch_size = 512
 num_workers = 64
 save_interval = 10 # 每10个epoch保存一次
@@ -79,17 +79,17 @@ rand_seed = 2024
 
 
 # --- 优化器设置 ---
-opt_type = 'Adamw'
-learning_rate = 5e-5
+opt_type = 'RMSprop'
+learning_rate = 0.0002
 weight_decay = 1e-3
-scheduler = 'CosineLR' # 'StepLR' 或 'CosineLR'
+scheduler = 'RLROP' # 'StepLR' 或 'CosineLR'
 step_size = [50, 80] 
 
 anneal_epochs =  100
 final_tf_ratio = 0
 initial_tf_ratio = 1
 
-loss_type = 'TrendAwareLoss'#'TrendAwareLoss'
+loss_type = 'custom_loss'#'TrendAwareLoss'
 # --- 优化器设置 ---
 
 use_earlystopping = True
@@ -158,6 +158,6 @@ normalize_config = {
 
 
 normalizer = {
-    'x': "/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/normalizer/normalizer_x_standard.pkl",
-    'y': "/home/bingxing2/home/scx9kwi/posty/model_output/14s/enhanced_s2s/normalizer/normalizer_y_standard.pkl"
+    'x': normalize_config['normalizer_save_dir'] + '/normalizer_x_standard.pkl',
+    'y': normalize_config['normalizer_save_dir'] + '/normalizer_y_standard.pkl'
 }

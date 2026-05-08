@@ -11,6 +11,8 @@ from tqdm import tqdm
 import matplotlib.pyplot as plt
 import importlib
 import random
+import wandb
+
 from torch.utils.data import Dataset
 
 from torch.cuda.amp import autocast, GradScaler#使用混合精度加速训练
@@ -35,6 +37,21 @@ from utils.data_normalization import create_normalizer, save_normalizer, load_no
 from utils.loss_func import custom_loss, TrendAwareLoss
 from utils.checkpoint import save_checkpoint, load_checkpoint
 
+
+
+def config_to_dict(cfg):
+    """Extracts parameters from the config module to upload to WandB"""
+    conf_dict = {}
+    # Extract standard python variables (skip imports and system vars)
+    for key in dir(cfg):
+        if not key.startswith('__') and not isinstance(getattr(cfg, key), (type, float, int, str, dict, list)):
+            continue
+        # Specific dictionaries we want to track
+        if key in ['model_cfg', 'data_config', 'loss_config', 'normalize_config']:
+            conf_dict[key] = getattr(cfg, key)
+        elif isinstance(getattr(cfg, key), (int, float, str, bool)):
+            conf_dict[key] = getattr(cfg, key)
+    return conf_dict
 # ---------------------------------------------------------------------------------------------------------------------------------
 # 模块1：参数配置 (来自你的代码)
 def __init__():
@@ -44,6 +61,7 @@ def __init__():
     parser.add_argument('--local rank', type=int, default=0, help='local rank for distributed training') # (暂不启用)
     parser.add_argument('--project', type=str, default='14s', help='project name, 14s, 60min or ....')
     #parser.add_argument('--model_description', type=str, help='the changes of current model')
+    parser.add_argument('--use_wandb', action='store_true', help='Enable WandB Logging')
     args = parser.parse_args()
     
     # 动态加载 config
@@ -161,64 +179,68 @@ def normalization(cfg):
 
 
 def draw_loss(loss_all,  epoch, cfg, name, val_loss_epochs=None):
-    plt.figure()
-    plt.plot(range(len(loss_all)), loss_all, label='train')
-    if val_loss_epochs is not None:
-        plt.plot(range(len(val_loss_epochs)), val_loss_epochs, label='valid')
+    """Plots training vs validation loss and logs to WandB."""
+    fig = plt.figure(figsize=(10, 5))
+    plt.plot(range(len(loss_all)), loss_all, label='Train Loss')
+    plt.plot(range(len(val_loss_epochs)), val_loss_epochs, label='Valid Loss')
     plt.legend()
-    plt.xlabel(name)
+    plt.xlabel('Epochs')
     plt.ylabel('Loss')
-    plt.title('Training Loss')
-    plt.title(f'Training Loss')
-    s_name = os.path.join(cfg.work_dir, 'logs', 'imgs', f'loss_img_{name}.png')
-    __mkdir__(s_name)
-    plt.savefig(s_name)
-    plt.close()
-    cfg.logger.info(f'[Save Loss imgs Successed Epoch {epoch} ] ||| {s_name}]')
+    plt.title('Training & Validation Loss')
+    
+    # Save locally
+    save_path = os.path.join(cfg.work_dir, 'logs', 'imgs', f'{name}_curve.png')
+    __mkdir__(os.path.dirname(save_path))
+    plt.savefig(save_path)
+    
+    # Log to WandB (Master only)
+    if cfg.local_rank == 0 and wandb.run is not None:
+        wandb.log({"Loss Curve": wandb.Image(fig), "epoch": epoch})
+        
+    plt.close(fig)
 
 def draw_wind(y_pred, y_true, cfg, epoch):
 
-    plt.figure(figsize=(20,5), dpi = 300)
-    pred_np = y_pred.detach().cpu().numpy()
-    true_np = y_true.detach().cpu().numpy()
-
-    # 2. 反归一化
-    pred_real = cfg.y_normalizer.inverse_transform(pred_np)
-    true_real = cfg.y_normalizer.inverse_transform(true_np)
-
-    # 3. 计算一阶差分 (注意：要在 Batch 维度内计算，axis=1)
-    # 形状变化: (B, T, F) -> (B, T-1, F)
+    """Plots prediction errors and logs to WandB."""
+    # 1. Convert to Numpy & CPU
+    if torch.is_tensor(y_pred): y_pred = y_pred.detach().cpu().numpy()
+    if torch.is_tensor(y_true): y_true = y_true.detach().cpu().numpy()
+    
+    # 2. Inverse Normalize
+    pred_real = cfg.y_normalizer.inverse_transform(y_pred)
+    true_real = cfg.y_normalizer.inverse_transform(y_true)
+    
+    # 3. Calculate Diffs
     pred_diff = np.diff(pred_real, axis=1)
     true_diff = np.diff(true_real, axis=1)
-
-    # 4. 展平数据用于绘图
-    # 选取第一个特征 [:, :1] 进行展平
-    B, T, F = pred_real.shape
-    flat_pred = pred_real[:, :, 0].reshape(-1)
-    flat_true = true_real[:, :, 0].reshape(-1)
-
-    # 差分数据的长度是 B * (T-1)
-    flat_pred_diff = pred_diff[:, :, 0].reshape(-1)
-    flat_true_diff = true_diff[:, :, 0].reshape(-1)
-
-    flat_pred_metric = pred_real[:, :, 0].reshape(-1)
-    flat_true_metric = true_real[:, :, 0].reshape(-1)
-    rmse = np.sqrt(np.mean((flat_pred_metric - flat_true_metric) ** 2))
-    mae = np.mean(np.abs(flat_pred_metric - flat_true_metric))
-
-    plt.plot(range(len(flat_true)), flat_pred-flat_true, color = 'k', label='pred-true')
-    plt.plot(range(len(flat_pred_diff)), flat_pred_diff - flat_true_diff, color = 'r', label='pred_diff1-true_diff1')
-
-    name = 'wspd'
+    
+    # 4. Flatten
+    flat_pred = pred_real.reshape(-1)
+    flat_true = true_real.reshape(-1)
+    flat_pred_diff = pred_diff.reshape(-1)
+    flat_true_diff = true_diff.reshape(-1)
+    
+    # 5. Metrics
+    rmse = np.sqrt(np.mean((flat_pred - flat_true) ** 2))
+    mae = np.mean(np.abs(flat_pred - flat_true))
+    
+    # 6. Plotting
+    fig = plt.figure(figsize=(20, 5), dpi=300)
+    plt.plot(flat_pred - flat_true, color='k', label='Error (Pred - True)', alpha=0.8, linewidth=1)
+    plt.plot(flat_pred_diff - flat_true_diff, color='r', label='Diff Error', alpha=0.5, linewidth=1)
     plt.legend()
-    plt.xlabel(name)
-    plt.ylabel('wspd')
-    plt.title(f'wspd RMSE: {rmse:.4f} m/s | MAE: {mae:.4f} m/s', fontsize=14, fontweight='bold')
-    s_name = os.path.join(cfg.work_dir, 'logs', 'imgs', f'wind_img_{name}_epoch{epoch}.png')
-    __mkdir__(s_name)
-    plt.savefig(s_name)
-    plt.close()
-    cfg.logger.info(f'[Save wind imgs Successed Epoch {epoch} ] ||| {s_name}]')
+    plt.title(f'Epoch {epoch} | RMSE: {rmse:.4f} | MAE: {mae:.4f}', fontsize=14, fontweight='bold')
+    
+    # Save locally
+    save_path = os.path.join(cfg.work_dir, 'logs', 'imgs', f'wind_epoch_{epoch}.png')
+    __mkdir__(os.path.dirname(save_path))
+    plt.savefig(save_path)
+    
+    # Log to WandB
+    if cfg.local_rank == 0 and wandb.run is not None:
+        wandb.log({"Wind Analysis": wandb.Image(fig), "epoch": epoch})
+        
+    plt.close(fig)
 
 
 

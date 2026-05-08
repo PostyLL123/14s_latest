@@ -22,13 +22,13 @@ plt.rcParams['axes.unicode_minus'] = False
 def __init__():
     parser = argparse.ArgumentParser(description='torch_version enhanced s2s model for 14s wind forecast')
 
-    parser.add_argument('--configs', type=str, default='enhanced_s2s', help='configs of model')
+    parser.add_argument('--configs', type=str, default='mamba_decoder', help='configs of model')
     parser.add_argument('--local rank', type=int, default=0, help='local rank for distributed training') # (暂不启用)
     parser.add_argument('--project', type=str, default='14s', help='project name, 14s, 60min or ....')
     args = parser.parse_args()
     
     # 动态加载 config
-    module_name = 'main.configs.train.' + args.project + '.' + args.configs
+    module_name = 'main.configs.test.' + args.project + '.' + args.configs
     try:
         xconfig = importlib.import_module(module_name)
     except ImportError:

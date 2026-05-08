@@ -28,7 +28,7 @@ class custom_loss(nn.Module):
         self.r_smooth = r_smooth
         self.range_min = range_min
         self.range_max = range_max
-
+        self.eps = 1e-6
     def forward(self, y_pred, y_true):
         """
         PyTorch 的前向传播方法，用于计算损失。
@@ -127,4 +127,69 @@ class TrendAwareLoss(nn.Module):
         # 4. 组合损失
         total_loss = self.alpha * value_loss + self.beta * trend_loss
         
+        return total_loss
+    
+
+class AdvancedTrendLoss(nn.Module):
+    def __init__(self, 
+                 alpha=5.0,       # 基础数值误差权重
+                 beta=2000.0,        # 趋势方向惩罚权重 (Trend)
+                 gamma=20.0,       # 幅度/变率误差权重 (Magnitude)
+                 critical_weight=3.0, # 关键风速区 (7-12m/s) 的额外加权
+                 critical_range=(7.0, 12.0)):
+        super(AdvancedTrendLoss, self).__init__()
+        self.alpha = alpha
+        self.beta = beta
+        self.gamma = gamma
+        self.critical_weight = critical_weight
+        self.c_min, self.c_max = critical_range
+
+    def forward(self, pred, target):
+        """
+        pred, target: [Batch, SeqLen, 1] or [Batch, SeqLen]
+        """
+        # 1. 基础数值误差 (带关键区加权)
+        # --------------------------------------------
+        mse = (pred - target) ** 2
+        
+        # 创建权重矩阵，初始为 1
+        weights = torch.ones_like(target)
+        
+        # 找到关键风速区 (7-12m/s)，给予更高权重
+        # 理由：这个区域功率曲线最陡，风速的一点点误差都会导致功率大偏差
+        mask_critical = (target >= self.c_min) & (target <= self.c_max)
+        weights[mask_critical] = self.critical_weight
+        
+        # 计算加权 MSE
+        loss_value = (mse * weights).mean()
+
+        # 2. 变率/趋势计算 (Diff)
+        # --------------------------------------------
+        # 计算一阶差分: P_t - P_{t-1}
+        # 注意：对于第0步，我们没有 t-1 的预测值，通常舍弃或用0填充
+        # 这里我们计算 pred[:, 1:] - pred[:, :-1]
+        pred_diff = pred[:, 1:] - pred[:, :-1]
+        target_diff = target[:, 1:] - target[:, :-1]
+
+        # 3. 趋势方向损失 (Trend Direction Loss)
+        # --------------------------------------------
+        # 核心思想：如果 target_diff * pred_diff < 0，说明方向反了
+        # 使用 ReLU 让同向时 Loss=0，反向时 Loss = |diff_prod|
+        # 加上一个小的 eps 防止零梯度
+        trend_prod = pred_diff * target_diff
+        loss_direction = F.relu(-trend_prod).mean()
+
+        # 4. 趋势幅度损失 (Magnitude/Diff Loss)
+        # --------------------------------------------
+        # 这就是你想要的 "Ratio" 的另一面：希望变率的大小尽可能一致
+        # 使用 L1 Loss 对齐变化的幅度
+        loss_magnitude = F.l1_loss(pred_diff, target_diff)
+
+        # 5. 总损失聚合
+        
+        # --------------------------------------------
+        total_loss = (self.alpha * loss_value + 
+                      self.beta * loss_direction + 
+                      self.gamma * loss_magnitude)
+        #print(f'alpha: {self.alpha * loss_value}; beta: {self.beta * loss_direction}; gamma {self.gamma * loss_magnitude}')
         return total_loss

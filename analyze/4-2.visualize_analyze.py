@@ -32,7 +32,7 @@ def __init__():
     args = parser.parse_args()
     
     # 动态加载 config
-    module_name = 'main.configs.train.' + args.project + '.' + args.configs
+    module_name = 'main.configs.test.' + args.project + '.' + args.configs
     try:
         xconfig = importlib.import_module(module_name)
     except ImportError:
@@ -43,18 +43,18 @@ def __init__():
 
     return xconfig
 
-def load_analyze_data(model_output_dir: str) -> pd.DataFrame:
+def load_analyze_data(work_dir: str) -> pd.DataFrame:
     """
     加载analyze目录下的重建数据
     
     参数:
-        model_output_dir: 模型输出目录
+        work_dir: 模型输出目录
         
     返回:
         重建数据DataFrame
     """
     # 构建analyze目录路径
-    analyze_dir = os.path.join(model_output_dir, 'analyze')
+    analyze_dir = os.path.join(work_dir, 'analyze')
     if not os.path.exists(analyze_dir):
         raise FileNotFoundError(f"找不到analyze目录: {analyze_dir}")
     
@@ -267,11 +267,11 @@ def main():
 
         print("\n模型配置:")
         print(f"模型版本: {cfg.model_cfg.model_name}")
-        print(f"模型输出目录: {cfg.model_output_dir}")
+        print(f"模型输出目录: {cfg.work_dir}")
         
         # 2. 加载数据
         print("\n加载分析数据...")
-        df = load_analyze_data(cfg.model_output_dir)
+        df = load_analyze_data(cfg.work_dir)
 
         # 3. 提取真值序列
         print("\n提取真值序列...")
@@ -292,7 +292,7 @@ def main():
         combined_df = create_combined_dataframe(true_sequence, merged_predictions)
         
         # 7. 创建visualization目录
-        visualization_dir = os.path.join(cfg.model_output_dir, 'analyze', 'visualization')
+        visualization_dir = os.path.join(cfg.work_dir, 'analyze', 'visualization')
         os.makedirs(visualization_dir, exist_ok=True)
         
         # 8. 保存数据

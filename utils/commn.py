@@ -60,7 +60,7 @@ def synchronize():
 
 
 def __mkdir__(file_name):
-    dir_name = os.path.dirname(file_name)
+    dir_name = file_name
     if not os.path.exists(dir_name):
         try:
             os.makedirs(dir_name)
@@ -139,7 +139,7 @@ def save_config(module_name, work_dir):
         datestr = (datetime.datetime.now()).strftime("%Y%m%d%H")
         save_path = os.path.join(log_path, f"{datestr}_config.py")
         ori_config_path = module_name.replace('.', '/') + '.py'
-        shutil.copyfile('/home/bingxing2/home/scx9kwi/posty/project/14s/'+ori_config_path, save_path)    
+        shutil.copyfile('/home/bingxing2/home/scx9kwi/posty/project/14s_project/14s_V2_trans_enc and mamba_dec/'+ori_config_path, save_path)    
 
 class EarlyStopping:
     """早停机制：当验证集 loss 在 patience 个 epoch 内没有下降时停止训练"""

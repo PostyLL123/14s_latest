@@ -28,7 +28,8 @@ def build_optimizer(cfg, model):
         optimizer = optim.Adam(
             model.parameters(), 
             lr=lr, 
-            weight_decay=weight_decay
+            weight_decay=weight_decay,
+            eps=1e-7
         )
     elif opt_type.lower() == 'adamw':
         optimizer = optim.AdamW(
@@ -36,7 +37,7 @@ def build_optimizer(cfg, model):
             lr=lr, 
             weight_decay=weight_decay,
             betas=(0.9, 0.999), # 默认动量即可
-            eps=1e-8          # 数值稳定性项            
+            eps=1e-7         # 数值稳定性项            
         )
     elif opt_type.lower() == 'sgd':
         optimizer = optim.SGD(
@@ -45,9 +46,20 @@ def build_optimizer(cfg, model):
             momentum=0.9, # (SGD 通常需要 momentum)
             weight_decay=weight_decay
         )
+    elif opt_type.lower() == 'rmsprop':
+        optimizer = torch.optim.RMSprop(
+            model.parameters(), 
+            lr=lr,           # 保持和你 TF 设置的 args.lr_init 一致 (例如 0.001)
+            alpha=0.9,           # 【关键】必须设为 0.9！PyTorch 默认为 0.99
+            eps=1e-7,            # 对齐 TF 的 epsilon
+            weight_decay=0,      # 显式设为 0
+            momentum=0,          # 显式设为 0
+            centered=False       # 显式设为 False
+        )
+        
     else:
         raise ValueError(f"不支持的优化器类型: {opt_type}")
-
+    cfg.logger.info(f'loaded {optimizer}')
     # 2. 构建学习率调度器 (Scheduler)
     if cfg.scheduler == 'CosineLR':
         scheduler = optim.lr_scheduler.CosineAnnealingLR(
@@ -68,8 +80,8 @@ def build_optimizer(cfg, model):
         mode='min', 
         factor=0.5,      # 学习率衰减一半
         patience=5,      # 容忍5个epoch不下降
-        threshold=5e-4, 
-        min_lr=1e-6
+        #threshold=5e-4, 
+        min_lr=1e-7
     )
     elif cfg.scheduler is None:
         scheduler = None
